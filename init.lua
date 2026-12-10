@@ -6,6 +6,7 @@ require("config.lsp")
 require("config.notes")
 require("config.browser")
 require("config.autocomplete")
+require("config.module-ai")
 require("vim._core.ui2").enable()
 
 vim.keymap.set("n", "<leader>vs", "<cmd>source %<CR>", { desc = "Source current file" })
@@ -28,6 +29,20 @@ vim.opt.winborder = "rounded"
 vim.opt.wrap = false
 vim.opt.sidescroll = 5
 vim.opt.sidescrolloff = 5
+vim.opt.autoread = true
+
+vim.api.nvim_create_autocmd({ "FocusGained", "BufEnter" }, {
+	command = "silent! checktime",
+})
+
+local ai_ns = vim.api.nvim_create_namespace("ai_edits")
+vim.api.nvim_create_user_command("AiClear", function()
+	for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+		if vim.api.nvim_buf_is_valid(buf) then
+			vim.api.nvim_buf_clear_namespace(buf, ai_ns, 0, -1)
+		end
+	end
+end, { desc = "Limpar highlights de edições da IA" })
 
 local undodir = vim.fn.stdpath("state") .. "/undo"
 vim.fn.mkdir(undodir, "p")
