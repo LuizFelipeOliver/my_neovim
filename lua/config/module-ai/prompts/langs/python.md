@@ -1,0 +1,3 @@
+- Use PEP 484 type hints (`X | None`, built-in generics) and concise Google-style docstrings (`Args:`, `Returns:`).
+- Prefer Python 3.10+ idioms (comprehensions, context managers, pathlib).
+- Keep signatures and return contracts strict.

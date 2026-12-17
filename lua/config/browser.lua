@@ -16,11 +16,11 @@ end, {
 	desc = "Search text in the browser",
 })
 
-vim.keymap.set("n", "<M-k>", function()
+vim.keymap.set("n", "<leader>sw", function()
 	search_browser(vim.fn.expand("<cword>"))
 end, { desc = "Search word in browser" })
 
-vim.keymap.set("x", "<M-k>", function()
+vim.keymap.set("x", "<leader>sw", function()
 	local lines = vim.fn.getregion(vim.fn.getpos("v"), vim.fn.getpos("."), {
 		type = vim.fn.mode(),
 	})

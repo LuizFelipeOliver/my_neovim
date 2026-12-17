@@ -2,12 +2,22 @@ return {
 	{
 		"nvim-telescope/telescope.nvim",
 		version = "*",
+		cmd = "Telescope",
 		dependencies = {
 			"nvim-lua/plenary.nvim",
 			{ "nvim-telescope/telescope-fzf-native.nvim", build = "make" },
 		},
+		keys = {
+			{ "<leader>fh", function() require("telescope.builtin").help_tags() end, desc = "Help tags" },
+			{ "<leader>fk", function() require("telescope.builtin").keymaps() end, desc = "Keymaps" },
+			{ "<leader>fd", function() require("telescope.builtin").find_files() end, desc = "Find files" },
+			{ "<leader>ve", function() require("telescope.builtin").find_files({ cwd = vim.fn.stdpath("config") }) end, desc = "Neovim config files" },
+			{ "<leader>Gf", function() require("telescope.builtin").git_files() end, desc = "Git files" },
+			{ "<leader>Gb", function() require("telescope.builtin").git_branches() end, desc = "Git branches" },
+			{ "<leader>fg", function() require("config.telescope.multigrep").live_multigrep() end, desc = "Live multigrep" },
+			{ "<leader>fm", function() require("telescope.builtin").marks() end, desc = "Marks" },
+		},
 		config = function()
-			local builtin = require("telescope.builtin")
 			require("telescope").setup({
 				defaults = require("telescope.themes").get_ivy(),
 				extensions = {
@@ -15,22 +25,6 @@ return {
 				},
 			})
 			require("telescope").load_extension("fzf")
-
-			vim.keymap.set("n", "<leader>fh", builtin.help_tags)
-			vim.keymap.set("n", "<leader>fk", builtin.keymaps)
-			vim.keymap.set("n", "<leader>fd", builtin.find_files)
-			vim.keymap.set("n", "<leader>ve", function()
-				builtin.find_files({
-					cwd = vim.fn.stdpath("config"),
-				})
-			end)
-			vim.keymap.set("n", "<leader>Gf", builtin.git_files)
-			vim.keymap.set("n", "<leader>Gb", builtin.git_branches)
-
-			vim.keymap.set("n", "<leader>fg", function()
-				require("config.telescope.multigrep").live_multigrep()
-			end, { desc = "Live multigrep" })
-			vim.keymap.set("n", "<leader>fm", builtin.marks, { desc = "Marks" })
 			-- LSP (gd/gr/gi/gt/gD): nativo vim.lsp.buf + ui2, sem override aqui
 		end,
 	},
