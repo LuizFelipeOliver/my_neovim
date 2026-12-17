@@ -8,6 +8,7 @@ return {
 		},
 		spec = {
 			{ "<leader>f", group = "Find" },
+			{ "<leader>a", group = "AI" },
 			{ "<leader>G", group = "Git" },
 			{ "<leader>c", group = "Code" },
 			{ "<leader>t", group = "Tools" },

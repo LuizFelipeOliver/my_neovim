@@ -1,3 +1,5 @@
+vim.loader.enable()
+
 vim.g.mapleader = " "
 vim.g.maplocalleader = " "
 
@@ -30,19 +32,11 @@ vim.opt.wrap = false
 vim.opt.sidescroll = 5
 vim.opt.sidescrolloff = 5
 vim.opt.autoread = true
+vim.opt.sessionoptions:remove("terminal")
 
 vim.api.nvim_create_autocmd({ "FocusGained", "BufEnter" }, {
-	command = "silent! checktime",
+  command = "silent! checktime",
 })
-
-local ai_ns = vim.api.nvim_create_namespace("ai_edits")
-vim.api.nvim_create_user_command("AiClear", function()
-	for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-		if vim.api.nvim_buf_is_valid(buf) then
-			vim.api.nvim_buf_clear_namespace(buf, ai_ns, 0, -1)
-		end
-	end
-end, { desc = "Limpar highlights de edições da IA" })
 
 local undodir = vim.fn.stdpath("state") .. "/undo"
 vim.fn.mkdir(undodir, "p")
@@ -52,14 +46,14 @@ vim.opt.undolevels = 10000
 vim.opt.undoreload = 10000
 
 vim.api.nvim_create_autocmd("BufWritePre", {
-	pattern = "*",
-	command = [[%s/\s\+$//e]],
+  pattern = "*",
+  command = [[%s/\s\+$//e]],
 })
 
 vim.api.nvim_create_autocmd("TextYankPost", {
-	desc = "Highlight when yanking (copying) text",
-	group = vim.api.nvim_create_augroup("kickstart-highlight-yank", { clear = true }),
-	callback = function()
-		vim.highlight.on_yank()
-	end,
+  desc = "Highlight when yanking (copying) text",
+  group = vim.api.nvim_create_augroup("kickstart-highlight-yank", { clear = true }),
+  callback = function()
+    vim.highlight.on_yank()
+  end,
 })

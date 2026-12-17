@@ -1,0 +1,3 @@
+- Use LuaLS doc comments (`---`, `---@param`, `---@return`, `---@type`).
+- Follow 2-space indentation and modern Neovim APIs (`vim.api.*`, `vim.fn.*`, `vim.fs.*`, `vim.uv.*`).
+- Keep functions small and clean; avoid duplicating logic.
