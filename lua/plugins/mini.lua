@@ -61,10 +61,17 @@ return {
       -- snippets: nativo vim.snippet (0.11+), sem mini.snippets
 
       local function setup_ai_tag_hl()
-        vim.api.nvim_set_hl(0, "AiTag", { fg = "#16161e", bg = "#00f0ff", bold = true })
-        vim.api.nvim_set_hl(0, "AiErrTag", { fg = "#16161e", bg = "#f7768e", bold = true })
-        vim.api.nvim_set_hl(0, "AiStatusBusy", { fg = "#16161e", bg = "#00f0ff", bold = true })
-        vim.api.nvim_set_hl(0, "AiTestTag", { fg = "#16161e", bg = "#9ece6a", bold = true })
+        if vim.o.background == "light" then
+          vim.api.nvim_set_hl(0, "AiTag", { fg = "#325cc0" })
+          vim.api.nvim_set_hl(0, "AiErrTag", { fg = "#aa3731" })
+          vim.api.nvim_set_hl(0, "AiTestTag", { fg = "#448c27" })
+          vim.api.nvim_set_hl(0, "AiStatusBusy", { fg = "#f7f7f7", bg = "#cb9000" })
+        else
+          vim.api.nvim_set_hl(0, "AiTag", { fg = "#cd974b" })
+          vim.api.nvim_set_hl(0, "AiErrTag", { fg = "#d13e23" })
+          vim.api.nvim_set_hl(0, "AiTestTag", { fg = "#95cb82" })
+          vim.api.nvim_set_hl(0, "AiStatusBusy", { fg = "#0e1415", bg = "#cd974b" })
+        end
       end
       setup_ai_tag_hl()
       vim.api.nvim_create_autocmd("ColorScheme", {
