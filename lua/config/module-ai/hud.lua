@@ -9,13 +9,23 @@ local pill = { win = nil, buf = nil }
 
 local function setup_hl()
   local hl = vim.api.nvim_set_hl
-  hl(0, "AiHudBorder", { fg = "#00f0ff", bg = "#1f2335", bold = true })
-  hl(0, "AiHudTitle", { fg = "#fcee09", bg = "#24283b", bold = true })
-  hl(0, "AiHudMeta", { fg = "#565f89", bg = "#1f2335", italic = true })
-  hl(0, "AiHudText", { fg = "#c0caf5", bg = "#1f2335" })
-  hl(0, "AiHudTool", { fg = "#bb9af7", bg = "#1f2335" })
-  hl(0, "AiHudDone", { fg = "#9ece6a", bg = "#1f2335", bold = true })
-  hl(0, "AiHudError", { fg = "#f7768e", bg = "#1f2335", bold = true })
+  if vim.o.background == "light" then
+    hl(0, "AiHudBorder", { fg = "#cb9000", bg = "#ececec" })
+    hl(0, "AiHudTitle", { fg = "#325cc0", bg = "#e0e0e0" })
+    hl(0, "AiHudMeta", { fg = "#777777", bg = "#ececec" })
+    hl(0, "AiHudText", { fg = "#000000", bg = "#ececec" })
+    hl(0, "AiHudTool", { fg = "#7a3e9d", bg = "#ececec" })
+    hl(0, "AiHudDone", { fg = "#448c27", bg = "#ececec" })
+    hl(0, "AiHudError", { fg = "#aa3731", bg = "#ececec" })
+  else
+    hl(0, "AiHudBorder", { fg = "#cd974b", bg = "#162022" })
+    hl(0, "AiHudTitle", { fg = "#dfdf8e", bg = "#182325" })
+    hl(0, "AiHudMeta", { fg = "#7d7d7d", bg = "#162022" })
+    hl(0, "AiHudText", { fg = "#cecece", bg = "#162022" })
+    hl(0, "AiHudTool", { fg = "#cc8bc9", bg = "#162022" })
+    hl(0, "AiHudDone", { fg = "#95cb82", bg = "#162022" })
+    hl(0, "AiHudError", { fg = "#d13e23", bg = "#162022" })
+  end
 end
 
 setup_hl()
