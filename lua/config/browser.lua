@@ -1,3 +1,5 @@
+---Opens a Google search in the default browser for the given query.
+---@param query string
 local function search_browser(query)
 	query = vim.trim(query:gsub("%s+", " "))
 	if query == "" then
@@ -5,7 +7,7 @@ local function search_browser(query)
 		return
 	end
 
-	vim.ui.open("https://www.google.com/search?q=" .. vim.uri_encode(query))
+	vim.ui.open("https://www.google.com/search?q=" .. vim.uri.encode(query))
 end
 
 vim.api.nvim_create_user_command("BrowserSearch", function(args)

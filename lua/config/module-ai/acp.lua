@@ -9,7 +9,9 @@ local M = {}
 ---@field on_done? fun(err?: table, res?: table)
 
 local MAX_FILE_TURNS = 6
+local MAX_SESSION_POOL = 3
 local workers = {}
+local preferred_models = {}
 
 local function redraw_status()
   vim.schedule(function()
@@ -54,6 +56,13 @@ local function fail_all(w, msg)
   end
   w.active = nil
   redraw_status()
+  local ready_cbs = w.ready_cbs or {}
+  w.ready_cbs = {}
+  for _, fn in ipairs(ready_cbs) do
+    vim.schedule(function()
+      fn(err)
+    end)
+  end
   local queue = w.queue
   w.queue = {}
   for _, item in ipairs(queue) do
@@ -150,7 +159,49 @@ local function handle_message(w, msg)
   end
 end
 
-local function create_session(w, cb)
+local function is_utility_slot(slot_key)
+  return vim.startswith(slot_key, "__")
+end
+
+local function touch_lru(w, slot_key)
+  if is_utility_slot(slot_key) then
+    return
+  end
+  for i = #w.lru, 1, -1 do
+    if w.lru[i] == slot_key then
+      table.remove(w.lru, i)
+    end
+  end
+  table.insert(w.lru, slot_key)
+end
+
+local function close_slot(w, slot_key)
+  local slot = w.sessions[slot_key]
+  w.sessions[slot_key] = nil
+  for i = #w.lru, 1, -1 do
+    if w.lru[i] == slot_key then
+      table.remove(w.lru, i)
+    end
+  end
+  if slot and slot.sid and w.job then
+    request(w, "session/close", { sessionId = slot.sid }, function() end)
+  end
+end
+
+local function request_set_model(w, sid, model_id, cb)
+  if w.provider.model_config_id then
+    request(w, "session/set_config_option", {
+      sessionId = sid,
+      configId = w.provider.model_config_id,
+      value = model_id,
+    }, cb)
+    return
+  end
+  request(w, "session/set_model", { sessionId = sid, modelId = model_id }, cb)
+end
+
+local function create_session_for(w, slot_key, cb)
+  slot_key = slot_key or "__default__"
   request(w, "session/new", { cwd = w.root, mcpServers = {} }, function(sess_err, res)
     if sess_err or not (res and res.sessionId) then
       if cb then
@@ -158,21 +209,77 @@ local function create_session(w, cb)
       end
       return
     end
-    w.sid = res.sessionId
-    w.session_turns = 0
+    local cur_model = nil
+    if type(res.models) == "table" then
+      if type(res.models.availableModels) == "table" then
+        w.models = res.models.availableModels
+      end
+      if type(res.models.currentModelId) == "string" then
+        cur_model = res.models.currentModelId
+        w.default_model = cur_model
+      end
+    elseif w.provider.model_config_id and type(res.configOptions) == "table" then
+      for _, opt in ipairs(res.configOptions) do
+        if opt.id == w.provider.model_config_id and type(opt.options) == "table" then
+          local models = {}
+          for _, item in ipairs(opt.options) do
+            if type(item.value) == "string" then
+              table.insert(models, { modelId = item.value, name = item.name })
+            end
+          end
+          w.models = models
+          if type(opt.currentValue) == "string" then
+            cur_model = opt.currentValue
+            w.default_model = cur_model
+          end
+          break
+        end
+      end
+    end
+    local slot = {
+      key = slot_key,
+      sid = res.sessionId,
+      turns = 0,
+      seen_prompts = {},
+      model = cur_model,
+    }
+    w.sessions[slot_key] = slot
+    w.current_slot = slot_key
+    touch_lru(w, slot_key)
+
     local function finish()
       w.ready = true
       redraw_status()
+      local cbs = w.ready_cbs
+      w.ready_cbs = {}
+      for _, fn in ipairs(cbs) do
+        vim.schedule(function()
+          fn(nil, w)
+        end)
+      end
       if cb then
-        cb(nil, res)
+        cb(nil, slot)
+      end
+    end
+    local function apply_model()
+      local target = preferred_models[w.provider.name] or w.provider.session_model
+      if target and target ~= "" and target ~= slot.model then
+        request_set_model(w, slot.sid, target, function(m_err)
+          if not m_err then
+            slot.model = target
+          end
+          finish()
+        end)
+      else
+        finish()
       end
     end
     if w.provider.session_mode then
-      request(w, "session/set_mode", { sessionId = w.sid, modeId = w.provider.session_mode }, function()
-        finish()
+      request(w, "session/set_mode", { sessionId = slot.sid, modeId = w.provider.session_mode }, function()
+        apply_model()
       end)
     else
-      finish()
+      apply_model()
     end
   end)
 end
@@ -184,36 +291,73 @@ local function pump(key)
   end
 
   local next_item = w.queue[1]
-  local need_fresh = next_item.fresh
-    or (next_item.file ~= nil and ((w.session_file ~= nil and w.session_file ~= next_item.file) or w.session_turns >= MAX_FILE_TURNS))
+  local slot_key = next_item.file or "__default__"
 
-  if need_fresh then
+  -- Reaproveita sessão inicial ociosa (__default__ com 0 turnos) no primeiro arquivo aberto
+  if not w.sessions[slot_key] and slot_key ~= "__default__" and not next_item.fresh then
+    local idle_def = w.sessions["__default__"]
+    if idle_def and idle_def.turns == 0 then
+      idle_def.key = slot_key
+      w.sessions[slot_key] = idle_def
+      w.sessions["__default__"] = nil
+      touch_lru(w, slot_key)
+    end
+  end
+
+  local slot = w.sessions[slot_key]
+  local need_new = (slot == nil) or next_item.fresh or (slot.turns >= MAX_FILE_TURNS)
+
+  if need_new then
+    if slot then
+      close_slot(w, slot_key)
+    elseif not is_utility_slot(slot_key) and #w.lru >= MAX_SESSION_POOL then
+      close_slot(w, w.lru[1])
+    end
     w.ready = false
-    create_session(w, function(err)
+    create_session_for(w, slot_key, function(err)
       if err then
         fail_all(w, err.message or "ACP session/new failed")
         stop_worker(key)
         return
       end
-      w.session_file = next_item.file
       next_item.fresh = false
       pump(key)
     end)
     return
   end
 
-  local item = table.remove(w.queue, 1)
-  if item.file and not w.session_file then
-    w.session_file = item.file
+  local target_model = preferred_models[w.provider.name] or w.provider.session_model
+  if target_model and target_model ~= "" and slot.model ~= target_model then
+    w.ready = false
+    request_set_model(w, slot.sid, target_model, function(m_err)
+      if not m_err then
+        slot.model = target_model
+      else
+        -- Evita loop se o provider rejeitar o modelId
+        slot.model = target_model
+      end
+      w.ready = true
+      pump(key)
+    end)
+    return
   end
+
+  local item = table.remove(w.queue, 1)
+  touch_lru(w, slot_key)
+  w.current_slot = slot_key
   w.active = item
+  w.active_sid = slot.sid
+  if item.prompt_key and item.prompt_key ~= "" then
+    slot.seen_prompts[item.prompt_key] = true
+  end
   redraw_status()
   request(w, "session/prompt", {
-    sessionId = w.sid,
+    sessionId = slot.sid,
     prompt = { { type = "text", text = item.text } },
   }, function(err, res)
     w.active = nil
-    w.session_turns = w.session_turns + 1
+    w.active_sid = nil
+    slot.turns = slot.turns + 1
     redraw_status()
     if item.callbacks and item.callbacks.on_done then
       vim.schedule(function()
@@ -235,9 +379,13 @@ local function ensure_worker(root, prov)
     root = root,
     provider = prov,
     job = nil,
-    sid = nil,
-    session_file = nil,
-    session_turns = 0,
+    sessions = {},
+    lru = {},
+    current_slot = "__default__",
+    active_sid = nil,
+    models = {},
+    default_model = nil,
+    ready_cbs = {},
     next_id = 1,
     pending = {},
     active = nil,
@@ -291,7 +439,8 @@ local function ensure_worker(root, prov)
       stop_worker(key)
       return
     end
-    create_session(w, function(sess_err)
+    local init_slot = (#w.queue > 0 and w.queue[1].file) or "__default__"
+    create_session_for(w, init_slot, function(sess_err)
       if sess_err then
         fail_all(w, sess_err.message or "ACP session/new failed")
         stop_worker(key)
@@ -307,7 +456,7 @@ end
 --- Envia um prompt para a sessão ACP do provider ativo (inicia o worker sob demanda).
 ---@param text string
 ---@param callbacks? AcpCallbacks
----@param opts? { root?: string, file?: string, fresh?: boolean }
+---@param opts? { root?: string, file?: string, fresh?: boolean, prompt_key?: string }
 function M.send(text, callbacks, opts)
   opts = opts or {}
   local root = M.root(opts.root)
@@ -326,14 +475,16 @@ function M.send(text, callbacks, opts)
     callbacks = callbacks or {},
     file = opts.file,
     fresh = opts.fresh or false,
+    prompt_key = opts.prompt_key,
   })
   pump(key)
 end
 
---- Cria uma nova sessão ACP no worker do provider ativo sem reiniciar o processo.
+--- Cria uma nova sessão ACP para o arquivo/slot informado (sem derrubar os demais slots do pool LRU).
 ---@param root? string
 ---@param cb? fun(err?: table)
-function M.new_session(root, cb)
+---@param file? string
+function M.new_session(root, cb, file)
   local key = worker_key(M.root(root))
   local w = workers[key]
   if not w or not w.job then
@@ -342,10 +493,10 @@ function M.new_session(root, cb)
     end
     return
   end
+  local slot_key = (file and file ~= "") and file or w.current_slot or "__default__"
+  close_slot(w, slot_key)
   w.ready = false
-  w.session_file = nil
-  w.session_turns = 0
-  create_session(w, function(err)
+  create_session_for(w, slot_key, function(err)
     if not err and not cb then
       vim.schedule(function()
         vim.notify("[ai] Nova sessão ACP (" .. w.provider.name .. ")")
@@ -360,36 +511,133 @@ function M.new_session(root, cb)
   end)
 end
 
---- Retorna informações atuais da sessão ACP do provider ativo no workspace.
+--- Retorna o modelo configurado/preferido para o provider atual sem iniciar o worker.
+---@param prov_name? string
+---@return string?
+function M.current_model(prov_name)
+  local prov = prov_name and providers.get(prov_name) or providers.current()
+  if not prov then
+    return nil
+  end
+  return preferred_models[prov.name] or prov.session_model
+end
+
+--- Retorna informações da sessão ACP (do arquivo informado ou do slot atual) no workspace.
 ---@param root? string
----@return { provider: string, sid?: string, file?: string, turns: integer, max_turns: integer, busy: boolean, job?: integer }?
-function M.session_info(root)
+---@param file? string
+---@return { provider: string, sid?: string, model?: string, file?: string, turns: integer, max_turns: integer, pool_size: integer, busy: boolean, job?: integer, seen_prompts: table<string, boolean> }?
+function M.session_info(root, file)
   local w = workers[worker_key(M.root(root))]
   if not w then
     return nil
   end
+  local slot
+  if file ~= nil then
+    slot = w.sessions[file]
+  else
+    slot = w.sessions[w.current_slot]
+  end
+  local cur_model = (slot and slot.model)
+    or preferred_models[w.provider.name]
+    or w.provider.session_model
+    or w.default_model
   return {
     provider = w.provider.name,
-    sid = w.sid,
-    file = w.session_file,
-    turns = w.session_turns,
+    sid = slot and slot.sid or nil,
+    model = cur_model,
+    file = file or (not is_utility_slot(w.current_slot) and w.current_slot or nil),
+    turns = slot and slot.turns or 0,
     max_turns = MAX_FILE_TURNS,
+    pool_size = #w.lru,
     busy = (w.active ~= nil) or (#w.queue > 0),
     job = w.job,
+    seen_prompts = slot and vim.deepcopy(slot.seen_prompts) or {},
   }
+end
+
+local function with_ready_worker(root, cb)
+  local norm = M.root(root)
+  local prov = providers.current()
+  local w = ensure_worker(norm, prov)
+  if not w then
+    vim.schedule(function()
+      cb({ message = "Falha ao iniciar " .. prov.name .. " acp" })
+    end)
+    return
+  end
+  if w.ready then
+    vim.schedule(function()
+      cb(nil, w)
+    end)
+    return
+  end
+  table.insert(w.ready_cbs, cb)
+end
+
+--- Lista os modelos disponíveis na sessão ACP do provider ativo (inicia o worker se necessário).
+---@param root? string
+---@param cb fun(err?: table, models?: { modelId: string, name?: string }[], current?: string)
+function M.list_models(root, cb)
+  with_ready_worker(root, function(err, w)
+    if err or not w then
+      cb(err or { message = "Worker ACP indisponível" })
+      return
+    end
+    local slot = w.sessions[w.current_slot]
+    local cur = (slot and slot.model) or preferred_models[w.provider.name] or w.provider.session_model or w.default_model
+    cb(nil, vim.deepcopy(w.models or {}), cur)
+  end)
+end
+
+--- Define o modelo ativo na sessão ACP atual e o preserva em todo o pool e próximas sessões.
+---@param model_id string
+---@param root? string
+---@param cb? fun(err?: table, model_id?: string)
+function M.set_model(model_id, root, cb)
+  local prov = providers.current()
+  preferred_models[prov.name] = model_id
+  with_ready_worker(root, function(err, w)
+    if err or not w then
+      if cb then
+        cb(err or { message = "Worker ACP indisponível" })
+      end
+      return
+    end
+    local slot = w.sessions[w.current_slot]
+    if not slot or not slot.sid then
+      redraw_status()
+      if cb then
+        vim.schedule(function()
+          cb(nil, model_id)
+        end)
+      end
+      return
+    end
+    request_set_model(w, slot.sid, model_id, function(m_err)
+      if not m_err then
+        slot.model = model_id
+        redraw_status()
+      end
+      vim.schedule(function()
+        if cb then
+          cb(m_err, model_id)
+        end
+      end)
+    end)
+  end)
 end
 
 --- Cancela o turno ativo na sessão ACP do provider ativo.
 ---@param root? string
 function M.cancel(root)
   local w = workers[worker_key(M.root(root))]
-  if not w or not w.ready or not w.sid or not w.active then
+  if not w or not w.ready or not w.active_sid or not w.active then
     return
   end
   send_rpc(w, {
     jsonrpc = "2.0",
     method = "session/cancel",
-    params = { sessionId = w.sid },
+    params = { sessionId = w.active_sid },
   })
 end
 

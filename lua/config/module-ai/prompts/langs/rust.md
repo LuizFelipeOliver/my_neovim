@@ -1,0 +1,3 @@
+- Use idiomatic Rust: propagate errors with `Result` and `?` (avoid `.unwrap()`/`.expect()` in production paths) and prefer borrowing over unnecessary `.clone()`.
+- Document public items with `///` doc comments (including `# Errors` / `# Panics` when relevant) and leverage strong types/enums.
+- Keep lifetimes, traits, and generics minimal and strictly honoring existing signatures.

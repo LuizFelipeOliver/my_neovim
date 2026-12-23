@@ -10,4 +10,5 @@ return {
       "--include-default-customizations=false",
     }
   end,
+  session_model = "gemini-4-carbon-medium",
 }

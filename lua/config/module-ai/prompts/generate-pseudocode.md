@@ -7,7 +7,8 @@ the code need to be generate using kind the best feature os the language, using 
 
 # Implement from Pseudocode & Tags
 
-- **Scope**: Read only the listed file/ranges (with ~15 lines context). Skip `git diff` if ranges or `@ai`/`@err` targets were provided; otherwise inspect `git diff -- <file>` (or whole file if untracked).
-- **Implement**: Turn inline examples, skeletons, comments, and `@ai`/`@err` tags in scope into minimal, idiomatic code using the language's best features/syntactic sugar while strictly honoring the contract (types, args, returns, constraints).
-- **Docs**: Convert instruction comments and resolved `@ai`/`@err` tags into native doc annotations (`@param`, `@type`, `@return`), keeping useful constraints and removing prompt phrasing.
-- **Constraints**: Edit only the listed target file(s); never invent unverified APIs; run a fast non-interactive check if available; never ask questions.
+- **Reading**: When code snippets are shown below, skip `read_file` on that file unless you need lines outside the shown range. Skip `git status`/`git diff` and formatter lookups when targets are provided.
+- **Probing**: Batch independent checks into 1 shell command. Avoid repeated probes across turns or reading large runtime/dep files in full; use targeted `grep`/ranges.
+- **Implement**: Turn inline pseudocode, skeletons, comments, and ALL `@ai`/`@err` targets into minimal, idiomatic code honoring neighboring patterns and contracts (YAGNI, KISS, guard clauses/early returns; avoid O(n²) scans or I/O in loops on growing collections). Never skip a target.
+- **Docs & Cleanup**: Replace resolved `@ai`/`@err` and instruction comments with concise function-level doc annotations (`@param`, `@type`, `@return`). Zero `@ai`/`@err` tags may remain in target file(s).
+- **Verify**: Edit only target file(s); never invent symbols or ask questions. When `lsp: active` is noted (or for trivial 1–3 line edits), skip syntax/compile checks and only run `run_command` if behavioral/unit tests are needed; otherwise run at most 1 fast check. Keep reasoning concise.

@@ -35,7 +35,7 @@ vim.opt.autoread = true
 vim.opt.sessionoptions:remove("terminal")
 
 vim.api.nvim_create_autocmd({ "FocusGained", "BufEnter" }, {
-  command = "silent! checktime",
+	command = "silent! checktime",
 })
 
 local undodir = vim.fn.stdpath("state") .. "/undo"
@@ -46,14 +46,14 @@ vim.opt.undolevels = 10000
 vim.opt.undoreload = 10000
 
 vim.api.nvim_create_autocmd("BufWritePre", {
-  pattern = "*",
-  command = [[%s/\s\+$//e]],
+	pattern = "*",
+	command = [[%s/\s\+$//e]],
 })
 
 vim.api.nvim_create_autocmd("TextYankPost", {
-  desc = "Highlight when yanking (copying) text",
-  group = vim.api.nvim_create_augroup("kickstart-highlight-yank", { clear = true }),
-  callback = function()
-    vim.highlight.on_yank()
-  end,
+	desc = "Highlight when yanking (copying) text",
+	group = vim.api.nvim_create_augroup("kickstart-highlight-yank", { clear = true }),
+	callback = function()
+		vim.hl.hl_op()
+	end,
 })

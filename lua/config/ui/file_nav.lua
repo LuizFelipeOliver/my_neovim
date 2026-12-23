@@ -71,6 +71,27 @@ local function resolve_target_win(preferred)
   return nil
 end
 
+local function strip_reason_suffix(line)
+  local before = line:match("^(.-)%s+|%s+.*$")
+    or line:match("^(.-)%s+—%s+.*$")
+    or line:match("^(.-)%s+%-%s+.*$")
+  return vim.trim(before or line)
+end
+
+local function split_target_and_reason(line)
+  local target, reason = line:match("^(.-)%s+|%s+(.*)$")
+  if not target then
+    target, reason = line:match("^(.-)%s+—%s+(.*)$")
+  end
+  if not target then
+    target, reason = line:match("^(.-)%s+%-%s+(.*)$")
+  end
+  if target then
+    return vim.trim(target), vim.trim(reason)
+  end
+  return vim.trim(line), nil
+end
+
 --- Extrai o primeiro caminho/link válido da resposta textual da IA.
 ---@param text? string
 ---@return string?
@@ -83,12 +104,46 @@ function M.extract_target(text)
         return target
       end
     end
-    local clean = vim.trim(line):gsub("^[-*]%s+", ""):gsub("^[`'\"]+", ""):gsub("[`'\"]+$", "")
+    local clean = strip_reason_suffix(vim.trim(line):gsub("^%d+[%.%)]%s+", ""):gsub("^[-*]%s+", ""))
+    clean = clean:gsub("^[`'\"]+", ""):gsub("[`'\"]+$", "")
     if clean ~= "" and not clean:match("^```") then
       return clean
     end
   end
   return nil
+end
+
+--- Extrai de 1 a N alvos existentes em disco a partir da resposta da IA (`caminho[:linha] | motivo`).
+---@param text? string
+---@param root? string
+---@return { raw: string, path: string, lnum?: integer, col?: integer, desc?: string }[]
+function M.extract_targets(text, root)
+  local results = {}
+  local seen = {}
+  for line in (text or ""):gmatch("[^\r\n]+") do
+    local trimmed = vim.trim(line)
+    if trimmed ~= "" and not trimmed:match("^```") then
+      trimmed = trimmed:gsub("^%d+[%.%)]%s+", ""):gsub("^[-*]%s+", "")
+      local raw_part, reason = split_target_and_reason(trimmed)
+      local link = raw_part:match("%[[^%]]*%]%(([^%)]+)%)")
+      if link then
+        raw_part = vim.trim(link):match("^<([^>]+)>$") or vim.trim(link):match("^(%S+)") or raw_part
+      end
+      raw_part = raw_part:gsub("^[`'\"]+", ""):gsub("[`'\"]+$", "")
+      local parsed = parse_link_target(raw_part, root)
+      if parsed and parsed.path and vim.uv.fs_stat(parsed.path) and not seen[parsed.path] then
+        seen[parsed.path] = true
+        table.insert(results, {
+          raw = raw_part,
+          path = parsed.path,
+          lnum = parsed.lnum,
+          col = parsed.col,
+          desc = reason,
+        })
+      end
+    end
+  end
+  return results
 end
 
 --- Abre URL ou arquivo local (com `:linha` / `#Llinha`) na janela principal do editor.
@@ -118,9 +173,11 @@ function M.open(target, opts)
   if win then
     vim.api.nvim_set_current_win(win)
   end
+  pcall(vim.cmd, "normal! m'")
 
+  local from_fname = (vim.uri and vim.uri.from_fname) or vim.uri_from_fname
   local ok = vim.lsp.util.show_document({
-    uri = vim.uri_from_fname(parsed.path),
+    uri = from_fname(parsed.path),
   }, "utf-8", { reuse_win = true, focus = true })
 
   if ok and parsed.lnum then
