@@ -1,18 +1,90 @@
+---@alias SplitPosition "right"|"left"|"top"|"bottom"|"center"
+
+local BORDER = 2
 local states = {}
 
---- Calcula opções da janela flutuante (45% largura, 90% altura, ancorada no topo).
----@param position? "right"|"left"|"top"|"bottom"|"center"
+--- Calcula a área útil do editor (acima da cmdline e statusline) para janelas flutuantes.
+---@return integer cols
+---@return integer lines
+local function editor_bounds()
+	local status = vim.o.laststatus > 0 and 1 or 0
+	return math.max(1, vim.o.columns), math.max(1, vim.o.lines - vim.o.cmdheight - status)
+end
+
+--- Calcula posição e dimensões responsivas da janela flutuante para a âncora informada.
+---@param position? SplitPosition
+---@param width? integer Largura a preservar dentro dos limites da tela (padrão: 45% da largura).
+---@param height? integer Altura a preservar dentro dos limites da tela (padrão: 90% da altura útil).
+---@return vim.api.keyset.win_config
+local function win_layout(position, width, height)
+	local cols, lines = editor_bounds()
+	local max_w, max_h = math.max(1, cols - BORDER), math.max(1, lines - BORDER)
+	local w = math.min(max_w, math.max(1, width or math.floor(cols * 0.45)))
+	local h = math.min(max_h, math.max(1, height or math.floor(max_h * 0.9)))
+	local col = ({
+		left = 0,
+		right = math.max(0, cols - w - BORDER),
+	})[position] or math.max(0, math.floor((cols - w - BORDER) / 2))
+	local row = ({
+		top = 0,
+		left = 0,
+		right = 0,
+		bottom = math.max(0, lines - h - BORDER),
+	})[position] or math.max(0, math.floor((lines - h - BORDER) / 2))
+	return { relative = "editor", width = w, height = h, row = row, col = col }
+end
+
+--- Calcula opções da janela flutuante (45% largura, 90% altura útil, mantendo âncora responsiva).
+---@param position? SplitPosition
 ---@return vim.api.keyset.win_config
 local function win_opts(position)
-  local cols, lines = vim.o.columns, math.max(1, vim.o.lines - vim.o.cmdheight - 2)
-  local w, h = math.max(1, math.floor(cols * 0.45)), math.max(1, math.floor(lines * 0.9))
-  local mc = math.max(0, math.floor((cols - w - 2) / 2))
-  local col = ({
-    right = math.max(0, cols - w - 2),
-    left = 0,
-  })[position] or mc
-  return { relative = "editor", style = "minimal", border = "rounded", width = w, height = h, row = 0, col = col }
+	local opts = win_layout(position)
+	opts.style = "minimal"
+	opts.border = "rounded"
+	return opts
 end
+
+--- Mantém uma janela flutuante alinhada à sua âncora após redimensionamentos da tela ou janela.
+---@param st table
+---@param keep_size? boolean Se true, preserva largura/altura atuais (clamped à tela) e apenas realinha.
+local function sync_win(st, keep_size)
+	if not (st.win and vim.api.nvim_win_is_valid(st.win)) then
+		st.win = nil
+		return
+	end
+	local cfg = vim.api.nvim_win_get_config(st.win)
+	if cfg.relative == "" then
+		return
+	end
+	local layout = win_layout(st.position, keep_size and cfg.width or nil, keep_size and cfg.height or nil)
+	if cfg.width == layout.width and cfg.height == layout.height and cfg.row == layout.row and cfg.col == layout.col then
+		return
+	end
+	vim.api.nvim_win_set_config(st.win, layout)
+end
+
+local resize_group = vim.api.nvim_create_augroup("window_split_float_responsive", { clear = true })
+
+vim.api.nvim_create_autocmd("VimResized", {
+	group = resize_group,
+	callback = function()
+		for _, st in pairs(states) do
+			sync_win(st, false)
+		end
+	end,
+})
+
+vim.api.nvim_create_autocmd("WinResized", {
+	group = resize_group,
+	callback = function()
+		local resized = vim.v.event.windows or {}
+		for _, st in pairs(states) do
+			if st.win and vim.tbl_contains(resized, st.win) then
+				sync_win(st, true)
+			end
+		end
+	end,
+})
 
 local function resolve_ft(ft)
 	if type(ft) ~= "string" or ft == "" then
@@ -138,6 +210,7 @@ function window_split_float(win_type, command, position, typeBuffer)
 	local key = string.format("%s\0%s\0%s\0%s", win_type, cmd_key, position or "center", tostring(typeBuffer))
 	local st = states[key] or {}
 	states[key] = st
+	st.position = position
 
 	if st.win and vim.api.nvim_win_is_valid(st.win) then
 		vim.api.nvim_win_close(st.win, true)

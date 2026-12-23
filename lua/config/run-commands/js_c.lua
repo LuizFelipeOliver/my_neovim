@@ -1,0 +1,5 @@
+return {
+	teste = "",
+	init = "",
+	debug = "",
+}

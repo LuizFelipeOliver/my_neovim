@@ -12,15 +12,21 @@ return {
 			})
 		end,
 		config = function()
-			require("nvim-treesitter").setup({
-				ensure_installed = {
-					"lua",
-					"query",
-					"markdown",
-					"markdown_inline",
-					"bash",
-					"json",
-				},
+			require("nvim-treesitter").install({
+				"lua",
+				"query",
+				"markdown",
+				"markdown_inline",
+				"bash",
+				"json",
+				"javascript",
+				"typescript",
+				"tsx",
+				"go",
+				"rust",
+				"php",
+				"c",
+				"cpp",
 			})
 		end,
 	},

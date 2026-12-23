@@ -2,5 +2,5 @@
 # Find File in Repository
 
 - **Read-only**: Do NOT create, edit, or modify any files.
-- Find the single file (and 1-indexed line number if clear) in the current repository that best matches the user's description.
-- Reply ONLY with the relative path (e.g., `lua/config/module-ai/acp.lua:42` or `lua/config/module-ai/acp.lua`). No explanation, no markdown fences, no extra text.
+- **Fast path**: If `repository files` are listed below and the semantic match is clear from paths/names, reply in 1 turn with ZERO tool calls. Run a single `rg` command only if inspecting file contents or finding a specific line number is needed.
+- **Output**: Reply ONLY with 1 to 4 ranked lines (most relevant first, 1 line when unambiguous): `<relative_path>[:<line>] | <3-8 word reason>`. No markdown fences, no bullets, no extra text.

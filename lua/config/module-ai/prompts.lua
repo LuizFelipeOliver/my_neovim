@@ -60,7 +60,7 @@ local function build_from_path(path, label, context, ft)
   if ctx == "" then
     return body
   end
-  return ctx .. "\n\n" .. body
+  return body .. "\n\n" .. ctx
 end
 
 --- Lista apenas as skills executáveis criadas pelo usuário em `prompts/skill/*.md`.

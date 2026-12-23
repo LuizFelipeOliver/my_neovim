@@ -1,0 +1,3 @@
+- Write idiomatic Go: handle errors explicitly (wrap with `%w`, never `panic` for expected errors) and return early.
+- Use GoDoc comments on exported symbols (`// Name ...`), small consumer-side interfaces, and `context.Context` as the first parameter when applicable.
+- Keep code simple, zero-value friendly, and free of unnecessary abstractions.

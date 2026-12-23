@@ -58,6 +58,7 @@ return {
       require("mini.indentscope").setup({
         symbol = "│",
       })
+      require("mini.notify").setup()
       -- snippets: nativo vim.snippet (0.11+), sem mini.snippets
 
       local function setup_ai_tag_hl()
