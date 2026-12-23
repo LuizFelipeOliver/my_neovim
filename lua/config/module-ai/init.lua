@@ -746,6 +746,18 @@ local function format_tag_target(buf, lnum, text, opts)
   return string.format("- %s%s: %s", prefix, line_label, text)
 end
 
+local function extract_full_or_ranges(buf, ranges, ft)
+  local line_count = vim.api.nvim_buf_line_count(buf)
+  if line_count > 0 and line_count <= MAX_INLINE_LINES then
+    local full = { { start_lnum = 1, end_lnum = line_count } }
+    local full_snip = extract_buf_snippets(buf, full, ft)
+    if full_snip then
+      return full_snip, full, true
+    end
+  end
+  return extract_buf_snippets(buf, ranges, ft), ranges, false
+end
+
 local function format_edit_targets(rel, buf, tags, header, root)
   local total = #tags
   local line_count = vim.api.nvim_buf_line_count(buf)
@@ -761,11 +773,17 @@ local function format_edit_targets(rel, buf, tags, header, root)
     }))
   end
   local merged = merge_ranges(ranges)
-  local snippet = extract_buf_snippets(buf, merged, ft)
-  local diags = scope_diagnostics(buf, merged)
+  local snippet, active_ranges, is_full = extract_full_or_ranges(buf, merged, ft)
+  local diags = scope_diagnostics(buf, active_ranges)
 
   if not header then
-    if snippet then
+    if is_full then
+      header = string.format(
+        "targets (total: %d; entire file shown below — do NOT call read_file on this file; implement ALL %d targets and remove EVERY @ai/@err tag before replying OK):",
+        total,
+        total
+      )
+    elseif snippet then
       header = string.format(
         "targets (total: %d; code snippet(s) below match disk — skip read_file on this file unless you need lines outside the shown range; implement ALL %d targets and convert/remove EVERY @ai/@err tag before replying OK):",
         total,
@@ -790,7 +808,10 @@ local function format_edit_targets(rel, buf, tags, header, root)
     table.insert(out, diags)
   end
   if snippet then
-    table.insert(out, "code (exact file content; skip read_file on this file unless outside range):\n" .. snippet)
+    local label = is_full
+      and "code (entire file on disk; do NOT call read_file on this file):\n"
+      or "code (exact file content; skip read_file on this file unless outside range):\n"
+    table.insert(out, label .. snippet)
   end
   return table.concat(out, "\n")
 end
@@ -1424,12 +1445,23 @@ local function build_palette_answer_prompt(root, buf, ref, line_0, question)
     local line_count = vim.api.nvim_buf_line_count(buf)
     local ft = vim.bo[buf].filetype
     local s_str, e_str = ref:match(":(%d+)%-(%d+)$")
-    local range = (s_str and e_str)
-      and { start_lnum = tonumber(s_str), end_lnum = tonumber(e_str) }
-      or tag_range(buf, line_0 + 1, line_0 + 1, line_count)
-    local snippet = extract_buf_snippets(buf, { range }, ft)
+    local snippet, active_ranges, is_full
+    if s_str and e_str then
+      active_ranges = { { start_lnum = tonumber(s_str), end_lnum = tonumber(e_str) } }
+      snippet = extract_buf_snippets(buf, active_ranges, ft)
+    else
+      local fallback = { tag_range(buf, line_0 + 1, line_0 + 1, line_count) }
+      snippet, active_ranges, is_full = extract_full_or_ranges(buf, fallback, ft)
+    end
+    local diags = scope_diagnostics(buf, active_ranges)
+    if diags then
+      table.insert(parts, diags)
+    end
     if snippet then
-      table.insert(parts, "code (skip read_file on this file unless outside range):\n" .. snippet)
+      local label = is_full
+        and "code (entire file on disk; do NOT call read_file on this file):\n"
+        or "code (skip read_file on this file unless outside range):\n"
+      table.insert(parts, label .. snippet)
     end
   end
   return table.concat(parts, "\n\n")

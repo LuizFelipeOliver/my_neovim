@@ -7,8 +7,8 @@ the code need to be generate using kind the best feature os the language, using 
 
 # Implement from Pseudocode & Tags
 
-- **Reading**: When code snippets are shown below, skip `read_file` on that file unless you need lines outside the shown range. Skip `git status`/`git diff` and formatter lookups when targets are provided.
-- **Probing**: Batch independent checks into 1 shell command. Avoid repeated probes across turns or reading large runtime/dep files in full; use targeted `grep`/ranges.
-- **Implement**: Turn inline pseudocode, skeletons, comments, and ALL `@ai`/`@err` targets into minimal, idiomatic code honoring neighboring patterns and contracts (YAGNI, KISS, guard clauses/early returns; avoid O(n²) scans or I/O in loops on growing collections). Never skip a target.
-- **Docs & Cleanup**: Replace resolved `@ai`/`@err` and instruction comments with concise function-level doc annotations (`@param`, `@type`, `@return`). Zero `@ai`/`@err` tags may remain in target file(s).
-- **Verify**: Edit only target file(s); never invent symbols or ask questions. When `lsp: active` is noted (or for trivial 1–3 line edits), skip syntax/compile checks and only run `run_command` if behavioral/unit tests are needed; otherwise run at most 1 fast check. Keep reasoning concise.
+- **Scope & Reading**: Read ONLY the target file (skip `read_file` completely when the entire file or needed range is already shown below) and modules directly imported or named by the target. Never scan unrelated repo files, plugins, or lockfiles to "learn patterns", and skip `git status`/`git diff`.
+- **Minimal Code (No Over-Engineering)**: Write the smallest, flattest code that directly resolves each `@ai`/`@err` target (YAGNI, KISS). Keep simple top-level scripts flat — never wrap inline code into new helper functions, classes, or abstractions unless the target asks for one or is already a function/class. Do not stack defensive guards for unrequested edge cases.
+- **Ambiguity & Speed**: If a target asks what is wrong or has multiple possible causes, pick the single most direct fix from the code and its direct imports; do NOT speculate across hypotheses in long reasoning loops or spawn headless editors/REPLs to probe. Aim to edit in 1–2 turns.
+- **Docs & Cleanup**: Remove EVERY `@ai`/`@err` tag and instruction comment from target file(s). Add concise doc annotations (`@param`, `@type`, `@return`) ONLY on functions/types being defined or modified — never create extra functions or types just to add doc tags.
+- **Verify**: Edit only target file(s); never invent symbols or ask questions. When `lsp: active` is noted (or for small edits), run ZERO shell commands (`run_command`); otherwise run at most 1 fast check. Keep reasoning concise.

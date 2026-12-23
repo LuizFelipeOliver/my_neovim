@@ -1,6 +1,6 @@
 --- Configuração do servidor LSP rust_analyzer para desenvolvimento em Rust.
 ---@type vim.lsp.Config
-local config = {
+return {
 	cmd = { "rust-analyzer" },
 	filetypes = { "rust" },
 	root_markers = { "Cargo.toml", "rust-project.json", ".git" },
@@ -22,7 +22,7 @@ local config = {
 			cargo = {
 				allTargets = true,
 				autoreload = true,
-				features = "all",
+				features = {},
 				buildScripts = {
 					enable = true,
 				},
@@ -85,5 +85,3 @@ local config = {
 		},
 	},
 }
-
-vim.lsp.config("rust-analyzer", config)

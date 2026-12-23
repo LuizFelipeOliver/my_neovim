@@ -9,6 +9,7 @@ require("config.notes")
 require("config.browser")
 require("config.autocomplete")
 require("config.module-ai")
+require("config.run-commands")
 require("vim._core.ui2").enable()
 
 vim.keymap.set("n", "<leader>vs", "<cmd>source %<CR>", { desc = "Source current file" })

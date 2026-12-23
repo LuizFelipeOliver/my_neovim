@@ -1,8 +1,11 @@
-require("config.lsp.go")
-require("config.lsp.php")
-require("config.lsp.javascript")
-require("config.lsp.cpp")
-require("config.lsp.rust")
+vim.lsp.enable({
+	"gopls",
+	"phpactor",
+	"vtsls",
+	"lua_ls",
+	"clangd",
+	"rust_analyzer",
+})
 
 vim.diagnostic.config({
 	virtual_text = false,
@@ -57,14 +60,7 @@ vim.api.nvim_create_autocmd("LspAttach", {
 		local opts = { buffer = args.buf }
 
 		vim.keymap.set("n", "<C-k>", vim.lsp.buf.signature_help, opts)
-
-		vim.keymap.set("n", "[d", vim.diagnostic.goto_prev, opts)
-		vim.keymap.set("n", "]d", vim.diagnostic.goto_next, opts)
-
 		vim.keymap.set("n", "<leader>cr", vim.lsp.buf.rename, opts)
 		vim.keymap.set("n", "<leader>ca", vim.lsp.buf.code_action, opts)
 	end,
 })
-
--- Nativo 0.11+: dispensa mason-lspconfig/automatic_enable
-vim.lsp.enable({ "gopls", "phpactor", "vtsls", "lua_ls", "clangd", "rust-analyzer" })
