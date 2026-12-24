@@ -39,7 +39,8 @@ function M.open(opts)
 
   local selected_skill = nil
   local function title_str()
-    local base = " ◈ " .. providers.current().label .. " · " .. (opts.ref or "comando")
+    local prov = providers.current()
+    local base = " ◈ " .. (prov and prov.label or "AI") .. " · " .. (opts.ref or "comando")
     local tag = selected_skill or opts.title_tag
     if tag then
       base = base .. " · [" .. tag .. "]"

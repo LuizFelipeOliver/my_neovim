@@ -29,7 +29,8 @@ function M.root(dir)
 end
 
 local function worker_key(root, prov)
-  return (prov or providers.current()).name .. "\0" .. root
+  local p = prov or providers.current()
+  return (p and p.name or "none") .. "\0" .. root
 end
 
 local function send_rpc(w, obj)
@@ -461,6 +462,15 @@ function M.send(text, callbacks, opts)
   opts = opts or {}
   local root = M.root(opts.root)
   local prov = providers.current()
+  if not prov then
+    vim.notify("[ai] Nenhum provider configurado (:AiSwitch)", vim.log.levels.WARN)
+    if callbacks and callbacks.on_done then
+      vim.schedule(function()
+        callbacks.on_done({ message = "Nenhum provider configurado (:AiSwitch)" })
+      end)
+    end
+    return
+  end
   local w, key = ensure_worker(root, prov)
   if not w then
     if callbacks and callbacks.on_done then
@@ -558,6 +568,12 @@ end
 local function with_ready_worker(root, cb)
   local norm = M.root(root)
   local prov = providers.current()
+  if not prov then
+    vim.schedule(function()
+      cb({ message = "Nenhum provider configurado (:AiSwitch)" })
+    end)
+    return
+  end
   local w = ensure_worker(norm, prov)
   if not w then
     vim.schedule(function()
@@ -595,6 +611,14 @@ end
 ---@param cb? fun(err?: table, model_id?: string)
 function M.set_model(model_id, root, cb)
   local prov = providers.current()
+  if not prov then
+    if cb then
+      vim.schedule(function()
+        cb({ message = "Nenhum provider configurado (:AiSwitch)" })
+      end)
+    end
+    return
+  end
   preferred_models[prov.name] = model_id
   with_ready_worker(root, function(err, w)
     if err or not w then

@@ -181,11 +181,13 @@ local function render_panel(card)
 end
 
 local function new_card(opts, on_render)
+	local prov = providers.current()
+	local prov_label = prov and prov.label or "AI"
 	local card = {
 		buf = opts.buf,
 		line_0 = opts.line_0,
-		label = opts.label or providers.current().label,
-		provider_label = providers.current().label,
+		label = opts.label or prov_label,
+		provider_label = prov_label,
 		start_ns = vim.uv.hrtime(),
 		end_ns = nil,
 		spin_i = 1,

@@ -28,6 +28,7 @@ vim.opt.cmdheight = 1
 vim.opt.fillchars = { eob = " " }
 vim.opt.list = true
 vim.opt.winborder = "rounded"
+vim.opt.virtualedit = "all"
 
 vim.opt.wrap = false
 vim.opt.sidescroll = 5

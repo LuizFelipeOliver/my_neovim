@@ -1,6 +1,24 @@
 local M = {}
 
-local active = "agy"
+local STATE_FILE = vim.fn.stdpath("state") .. "/module-ai-provider.json"
+
+local function load_saved_provider()
+  if vim.fn.filereadable(STATE_FILE) ~= 1 then
+    return nil
+  end
+  local ok, data = pcall(function()
+    return vim.json.decode(table.concat(vim.fn.readfile(STATE_FILE), "\n"))
+  end)
+  local name = ok and type(data) == "table" and data.provider
+  return (type(name) == "string" and name ~= "") and name or nil
+end
+
+local function save_provider(name)
+  vim.fn.mkdir(vim.fs.dirname(STATE_FILE), "p")
+  pcall(vim.fn.writefile, { vim.json.encode({ provider = name }) }, STATE_FILE)
+end
+
+local active = load_saved_provider()
 
 local function providers_dir()
   local src = debug.getinfo(1, "S").source:sub(2)
@@ -36,10 +54,13 @@ function M.get(name)
   return mod
 end
 
---- Retorna o adapter atualmente ativo.
----@return table
+--- Retorna o adapter atualmente ativo (ou `nil` se nenhum foi selecionado).
+---@return table?
 function M.current()
-  return assert(M.get(active))
+  if not active then
+    return nil
+  end
+  return M.get(active)
 end
 
 --- Troca o provider ACP ativo após validar sua existência e executável.
@@ -55,6 +76,7 @@ function M.set(name)
     return false, string.format("Executável %q não encontrado no PATH", tostring(bin))
   end
   active = name
+  save_provider(name)
   return true, adapter
 end
 
