@@ -4,6 +4,38 @@ local providers = require("config.module-ai.providers")
 local M = {}
 M.history = {}
 
+local MAX_COMPLETE_ITEMS = 60
+local complete_root = nil
+
+--- `completefunc` da palette: completa `#rule` (prompts/rules) e `#arquivo` (rg --files).
+---@param findstart integer
+---@param base string
+---@return integer|table
+function M.complete(findstart, base)
+  if findstart == 1 then
+    local line = vim.api.nvim_get_current_line():sub(1, vim.api.nvim_win_get_cursor(0)[2])
+    local start = line:find("#[%w%._/%-]*$")
+    return start and start or -3
+  end
+  local needle = base:lower()
+  local out = {}
+  for _, name in ipairs(prompts.list_rules()) do
+    if name:lower():find(needle, 1, true) then
+      table.insert(out, { word = name, menu = "[rule]" })
+    end
+  end
+  local res = vim.system({ "rg", "--files" }, { cwd = complete_root or vim.fn.getcwd(), text = true }):wait()
+  for _, f in ipairs(vim.split(res.stdout or "", "\n", { plain = true, trimempty = true })) do
+    if #out >= MAX_COMPLETE_ITEMS then
+      break
+    end
+    if f:lower():find(needle, 1, true) then
+      table.insert(out, { word = f, menu = "[file]" })
+    end
+  end
+  return out
+end
+
 local function open_picker(on_pick)
   local items = prompts.list_skills()
   if #items == 0 then
@@ -28,14 +60,16 @@ local function bottom_viewport_row(height)
 end
 
 --- Abre a Command Palette flutuante na parte inferior do viewport para comando ou skill `.md`.
----@param opts? { ref?: string, title_tag?: string, allow_skills?: boolean, on_submit?: fun(text: string, skill_name?: string) }
+---@param opts? { ref?: string, root?: string, title_tag?: string, allow_skills?: boolean, on_submit?: fun(text: string, skill_name?: string) }
 ---@return integer win, integer buf, fun() close
 function M.open(opts)
   opts = opts or {}
+  complete_root = opts.root or vim.fs.root(0, ".git") or vim.fn.getcwd()
   local allow_skills = opts.allow_skills ~= false
   local origin_win = vim.api.nvim_get_current_win()
   local buf = vim.api.nvim_create_buf(false, true)
   vim.bo[buf].bufhidden = "wipe"
+  vim.bo[buf].completefunc = "v:lua.require'config.module-ai.palette'.complete"
 
   local selected_skill = nil
   local function title_str()
@@ -49,8 +83,8 @@ function M.open(opts)
   end
 
   local footer = allow_skills
-    and " ⏎ enviar · C-j nova linha · Tab skill · ↑↓ histórico · Esc sair "
-    or " ⏎ buscar · C-j nova linha · ↑↓ histórico · Esc sair "
+    and " ⏎ enviar · # rule/arquivo · C-j nova linha · Tab skill · ↑↓ histórico · Esc sair "
+    or " ⏎ enviar · # rule/arquivo · C-j nova linha · ↑↓ histórico · Esc sair "
 
   local width = math.max(58, math.floor(vim.o.columns * 0.55))
   local height = 2
@@ -110,12 +144,27 @@ function M.open(opts)
     vim.api.nvim_win_set_cursor(win, { #lines, #lines[#lines] })
   end
 
-  vim.keymap.set({ "i", "n" }, "<CR>", submit, { buffer = buf, nowait = true })
-  vim.keymap.set({ "i", "n" }, "<Esc>", close, { buffer = buf, nowait = true })
+  local function pum_or(key, fn)
+    return function()
+      if vim.fn.pumvisible() == 1 then
+        return key
+      end
+      vim.schedule(fn)
+      return ""
+    end
+  end
+
+  vim.keymap.set("i", "<CR>", pum_or("<C-y>", submit), { buffer = buf, nowait = true, expr = true })
+  vim.keymap.set("i", "<Esc>", pum_or("<C-e>", close), { buffer = buf, nowait = true, expr = true })
+  vim.keymap.set("i", "<Up>", pum_or("<C-p>", function() hist_nav(-1) end), { buffer = buf, nowait = true, expr = true })
+  vim.keymap.set("i", "<Down>", pum_or("<C-n>", function() hist_nav(1) end), { buffer = buf, nowait = true, expr = true })
+  vim.keymap.set("i", "#", "#<C-x><C-u>", { buffer = buf, nowait = true })
+  vim.keymap.set("n", "<CR>", submit, { buffer = buf, nowait = true })
+  vim.keymap.set("n", "<Esc>", close, { buffer = buf, nowait = true })
   vim.keymap.set({ "i", "n" }, "<C-c>", close, { buffer = buf, nowait = true })
   vim.keymap.set("n", "q", close, { buffer = buf, nowait = true })
-  vim.keymap.set({ "i", "n" }, "<Up>", function() hist_nav(-1) end, { buffer = buf, nowait = true })
-  vim.keymap.set({ "i", "n" }, "<Down>", function() hist_nav(1) end, { buffer = buf, nowait = true })
+  vim.keymap.set("n", "<Up>", function() hist_nav(-1) end, { buffer = buf, nowait = true })
+  vim.keymap.set("n", "<Down>", function() hist_nav(1) end, { buffer = buf, nowait = true })
   if allow_skills then
     vim.keymap.set({ "i", "n" }, "<Tab>", function()
       vim.cmd.stopinsert()

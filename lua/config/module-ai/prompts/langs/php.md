@@ -1,3 +1,0 @@
-- Use modern PHP 8+ features (strict types, typed properties/returns, `readonly` classes, enums, named arguments where helpful).
-- Follow PSR-12 formatting and concise PHPDoc (`@param`, `@return`, `@var` with generics) when native types aren't enough.
-- Keep signatures and return contracts strict; prefer explicit exceptions or `null` over silent failures.

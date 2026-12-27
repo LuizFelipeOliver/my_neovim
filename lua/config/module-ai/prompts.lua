@@ -14,12 +14,18 @@ local function skills_dir()
   return prompts_dir() .. "/skill"
 end
 
+local function rules_dir()
+  return prompts_dir() .. "/rules"
+end
+
 local function read_clean(path)
   if vim.fn.filereadable(path) ~= 1 then
     return nil
   end
-  local raw = table.concat(vim.fn.readfile(path), "\n")
-  local cleaned = vim.trim(raw:gsub("^%s*<!%-%-.-%-%->%s*", ""))
+  local cleaned = vim.trim(table.concat(vim.fn.readfile(path), "\n"))
+  while cleaned:match("^<!%-%-.-%-%->") do
+    cleaned = vim.trim(cleaned:gsub("^<!%-%-.-%-%->%s*", "", 1))
+  end
   return cleaned ~= "" and cleaned or nil
 end
 
@@ -55,6 +61,10 @@ local function build_from_path(path, label, context, ft)
   local lang_rules = M.load_lang(ft)
   if lang_rules then
     body = body .. "\n\nLanguage rules (" .. ft .. "):\n" .. lang_rules
+  end
+  local tag_rules = M.rules_block(context)
+  if tag_rules then
+    body = body .. "\n\n" .. tag_rules
   end
   local ctx = vim.trim(context or "")
   if ctx == "" then
@@ -107,6 +117,44 @@ function M.load_lang(ft)
   end
   local name = lang_aliases[ft] or ft
   return read_clean(string.format("%s/langs/%s.md", prompts_dir(), name))
+end
+
+--- Indica se `#name` corresponde a uma regra em `prompts/rules/<name>.md`.
+---@param name string
+---@return boolean
+function M.is_rule(name)
+  return type(name) == "string" and name ~= "" and vim.fn.filereadable(string.format("%s/%s.md", rules_dir(), name)) == 1
+end
+
+--- Lista os nomes das regras disponíveis em `prompts/rules/*.md`.
+---@return string[]
+function M.list_rules()
+  local names = {}
+  for _, path in ipairs(vim.fn.globpath(rules_dir(), "*.md", false, true)) do
+    table.insert(names, vim.fn.fnamemodify(path, ":t:r"))
+  end
+  table.sort(names)
+  return names
+end
+
+--- Monta o bloco das regras `#name` citadas no texto (apenas nomes existentes em `prompts/rules/`).
+---@param text? string
+---@return string?
+function M.rules_block(text)
+  if type(text) ~= "string" or text == "" then
+    return nil
+  end
+  local seen, out = {}, {}
+  for tok in text:gmatch("#([%a][%w_%-]*)") do
+    if not seen[tok] then
+      seen[tok] = true
+      local body = read_clean(string.format("%s/%s.md", rules_dir(), tok))
+      if body then
+        table.insert(out, "Rules (#" .. tok .. "):\n" .. body)
+      end
+    end
+  end
+  return #out > 0 and table.concat(out, "\n\n") or nil
 end
 
 --- Combina contexto, prompt interno e regras específicas do filetype atual.

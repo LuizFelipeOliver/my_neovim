@@ -201,7 +201,31 @@ local function request_set_model(w, sid, model_id, cb)
   request(w, "session/set_model", { sessionId = sid, modelId = model_id }, cb)
 end
 
-local function create_session_for(w, slot_key, cb)
+local function resolve_target_model(w, effort)
+  local base = preferred_models[w.provider.name] or w.provider.session_model or w.default_model
+  if not base or base == "" or not effort or effort == "" then
+    return base
+  end
+  local stem = base:match("^(.+)%-low$")
+    or base:match("^(.+)%-medium$")
+    or base:match("^(.+)%-high$")
+    or base:match("^(.+)%-xhigh$")
+  if not stem then
+    return base
+  end
+  local candidate = stem .. "-" .. effort
+  if candidate == base or type(w.models) ~= "table" or #w.models == 0 then
+    return base
+  end
+  for _, m in ipairs(w.models) do
+    if m.modelId == candidate then
+      return candidate
+    end
+  end
+  return base
+end
+
+local function create_session_for(w, slot_key, cb, effort)
   slot_key = slot_key or "__default__"
   request(w, "session/new", { cwd = w.root, mcpServers = {} }, function(sess_err, res)
     if sess_err or not (res and res.sessionId) then
@@ -263,7 +287,7 @@ local function create_session_for(w, slot_key, cb)
       end
     end
     local function apply_model()
-      local target = preferred_models[w.provider.name] or w.provider.session_model
+      local target = resolve_target_model(w, effort)
       if target and target ~= "" and target ~= slot.model then
         request_set_model(w, slot.sid, target, function(m_err)
           if not m_err then
@@ -323,11 +347,11 @@ local function pump(key)
       end
       next_item.fresh = false
       pump(key)
-    end)
+    end, next_item.effort)
     return
   end
 
-  local target_model = preferred_models[w.provider.name] or w.provider.session_model
+  local target_model = resolve_target_model(w, next_item.effort)
   if target_model and target_model ~= "" and slot.model ~= target_model then
     w.ready = false
     request_set_model(w, slot.sid, target_model, function(m_err)
@@ -440,7 +464,8 @@ local function ensure_worker(root, prov)
       stop_worker(key)
       return
     end
-    local init_slot = (#w.queue > 0 and w.queue[1].file) or "__default__"
+    local first = w.queue[1]
+    local init_slot = (first and first.file) or "__default__"
     create_session_for(w, init_slot, function(sess_err)
       if sess_err then
         fail_all(w, sess_err.message or "ACP session/new failed")
@@ -448,7 +473,7 @@ local function ensure_worker(root, prov)
         return
       end
       pump(key)
-    end)
+    end, first and first.effort)
   end)
 
   return w, key
@@ -457,7 +482,7 @@ end
 --- Envia um prompt para a sessão ACP do provider ativo (inicia o worker sob demanda).
 ---@param text string
 ---@param callbacks? AcpCallbacks
----@param opts? { root?: string, file?: string, fresh?: boolean, prompt_key?: string }
+---@param opts? { root?: string, file?: string, fresh?: boolean, prompt_key?: string, effort?: "low"|"medium"|"high"|"xhigh" }
 function M.send(text, callbacks, opts)
   opts = opts or {}
   local root = M.root(opts.root)
@@ -486,6 +511,7 @@ function M.send(text, callbacks, opts)
     file = opts.file,
     fresh = opts.fresh or false,
     prompt_key = opts.prompt_key,
+    effort = opts.effort,
   })
   pump(key)
 end

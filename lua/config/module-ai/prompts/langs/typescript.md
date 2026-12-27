@@ -1,3 +1,0 @@
-- Use TSDoc (`/** ... */` with `@param`, `@returns`) and strict TypeScript types (avoid `any`).
-- Prefer idiomatic modern TS/ES syntax (destructuring, optional chaining, `const`).
-- Respect existing type definitions and exports strictly.

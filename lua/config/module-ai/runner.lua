@@ -7,8 +7,31 @@ local file_nav = require("config.ui.file_nav")
 local tags_mod = require("config.module-ai.tags")
 local ctx_mod = require("config.module-ai.context")
 local diff = require("config.module-ai.diff")
+local history = require("config.module-ai.history")
 
 local M = {}
+
+--- Abre o primeiro alvo `path:line` na janela principal, envia todos para a quickfix (se > 1) e registra no histórico.
+---@param targets { raw: string, path: string, lnum?: integer, col?: integer, desc?: string }[]
+---@param root string
+---@param target_win integer
+---@param title string
+---@return boolean opened
+local function jump_to_targets(targets, root, target_win, title)
+  if #targets == 0 or not file_nav.open(targets[1].raw, { root = root, target_win = target_win }) then
+    return false
+  end
+  local qf_items = {}
+  for _, t in ipairs(targets) do
+    table.insert(qf_items, { filename = t.path, lnum = t.lnum or 1, col = t.col or 1, text = t.desc or t.raw })
+  end
+  history.push({ kind = "qf", title = title, items = qf_items, root = root })
+  if #targets > 1 then
+    vim.fn.setqflist({}, " ", { title = title, items = qf_items })
+    vim.notify(string.format("[ai] +%d relacionado(s) na quickfix (]q / :copen)", #targets - 1), vim.log.levels.INFO)
+  end
+  return true
+end
 
 local function cached_root(buf)
   buf = buf or vim.api.nvim_get_current_buf()
@@ -63,7 +86,7 @@ function M.statusline()
 end
 
 --- Executa um prompt via ACP exibindo telemetria no HUD inline ou no painel flutuante.
----@param opts { text: string, buf?: integer, line_0?: integer, label?: string, mode?: "edit"|"answer", root?: string, file?: string, fresh?: boolean, prompt_key?: string, on_complete?: fun(err?: table) }
+---@param opts { text: string, buf?: integer, line_0?: integer, label?: string, mode?: "edit"|"answer", root?: string, file?: string, fresh?: boolean, prompt_key?: string, effort?: "low"|"medium"|"high"|"xhigh", on_complete?: fun(err?: table) }
 ---@return table card
 function M.run(opts)
   local buf = opts.buf or vim.api.nvim_get_current_buf()
@@ -105,11 +128,14 @@ function M.run(opts)
         end
       end
       card:finish(err)
+      if mode == "answer" and not err and card.text ~= "" then
+        history.push({ kind = "answer", title = opts.label or "answer", text = card.text, root = opts.root })
+      end
       if opts.on_complete then
         opts.on_complete(err)
       end
     end,
-  }, { root = opts.root, file = opts.file, fresh = opts.fresh, prompt_key = opts.prompt_key })
+  }, { root = opts.root, file = opts.file, fresh = opts.fresh, prompt_key = opts.prompt_key, effort = opts.effort })
   return card
 end
 
@@ -126,7 +152,9 @@ function M.find_file(query)
   local target_win = vim.api.nvim_get_current_win()
   local text, err
   if ctx_mod.is_warm_session(root, "__find__", "find-file") then
-    text = "query: " .. clean_query .. "\n(Use the repository file list from earlier in this session; reply ONLY with 1-4 ranked `path[:line] | short reason` lines.)"
+    text = "query: "
+      .. clean_query
+      .. "\n(Locate where this rule/logic is implemented via rg -in; reply ONLY with 1-4 ranked `path:line | short reason` lines, or `NONE | logic not found in repository`.)"
   else
     local files_ctx = ctx_mod.repo_files_context(root)
     local ctx = files_ctx and ("query: " .. clean_query .. "\n\n" .. files_ctx) or ("query: " .. clean_query)
@@ -159,21 +187,8 @@ function M.find_file(query)
         return
       end
       local targets = file_nav.extract_targets(reply, root)
-      if #targets > 0 and file_nav.open(targets[1].raw, { root = root, target_win = target_win }) then
+      if jump_to_targets(targets, root, target_win, "AI Find: " .. clean_query) then
         card:dismiss()
-        if #targets > 1 then
-          local qf_items = {}
-          for _, t in ipairs(targets) do
-            table.insert(qf_items, {
-              filename = t.path,
-              lnum = t.lnum or 1,
-              col = t.col or 1,
-              text = t.desc or t.raw,
-            })
-          end
-          vim.fn.setqflist({}, " ", { title = "AI Find: " .. clean_query, items = qf_items })
-          vim.notify(string.format("[ai] +%d relacionado(s) na quickfix (]q / :copen)", #targets - 1), vim.log.levels.INFO)
-        end
         return
       end
       local fallback = file_nav.extract_target(reply)
@@ -184,7 +199,7 @@ function M.find_file(query)
       card:finish(nil)
       vim.notify("[ai] Não foi possível abrir o arquivo sugerido: " .. vim.trim(reply), vim.log.levels.WARN)
     end,
-  }, { root = root, file = "__find__", prompt_key = "find-file" })
+  }, { root = root, file = "__find__", prompt_key = "find-file", effort = "low" })
 end
 
 --- Executa todas as tags `@ai` / `@err` do projeto em um único turno ACP.
@@ -388,7 +403,8 @@ function M.run_edit_prompt(name, visual, rerun_opts)
   local function dispatch(prompt_ctx, target_tags, retry_count, retry_tag)
     local text, err
     if ctx_mod.is_warm_session(root, rel, name) then
-      text = prompt_ctx .. "\n\nFollow the same editing rules from earlier in this session."
+      local tag_rules = prompts.rules_block(prompt_ctx)
+      text = prompt_ctx .. (tag_rules and ("\n\n" .. tag_rules) or "") .. "\n\nFollow the same editing rules from earlier in this session."
     else
       text, err = prompts.build(name, prompt_ctx, vim.bo[buf].filetype)
     end
@@ -408,6 +424,7 @@ function M.run_edit_prompt(name, visual, rerun_opts)
       root = root,
       file = rel,
       prompt_key = name,
+      effort = retry_count == 0 and "low" or nil,
       on_complete = function(done_err)
         if done_err or not vim.api.nvim_buf_is_valid(buf) then
           tags_mod.clear_target_marks(buf)
@@ -472,6 +489,42 @@ function M.run_edit_prompt(name, visual, rerun_opts)
   end, tags)
 end
 
+--- Executa uma skill `navigate` (resposta `path:line | motivo`) e envia os alvos para a quickfix.
+---@param skill_name string
+---@param built string
+---@param buf integer
+---@param line_0 integer
+---@param root string
+local function run_navigate_skill(skill_name, built, buf, line_0, root)
+  local target_win = vim.api.nvim_get_current_win()
+  local card = hud.start(buf, line_0, { label = skill_name })
+  local reply = ""
+  acp.send(built, {
+    on_thought = function()
+      card:set_status("searching")
+    end,
+    on_tool = function(info)
+      card:push_tool(info)
+    end,
+    on_chunk = function(delta)
+      reply = reply .. delta
+      card:push_chunk(delta)
+    end,
+    on_done = function(done_err)
+      if done_err then
+        card:finish(done_err)
+        return
+      end
+      if jump_to_targets(file_nav.extract_targets(reply, root), root, target_win, "AI " .. skill_name) then
+        card:dismiss()
+        return
+      end
+      card:finish(nil)
+      vim.notify("[ai] " .. skill_name .. ": " .. vim.trim(reply), vim.log.levels.INFO)
+    end,
+  }, { root = root, file = "__nav__", fresh = true, prompt_key = skill_name })
+end
+
 --- Executa uma skill de `prompts/skill/*.md` com contexto opcional.
 ---@param skill_name string
 ---@param extra? string
@@ -479,10 +532,6 @@ end
 function M.run_skill(skill_name, extra, opts)
   opts = opts or {}
   local mode = prompts.skill_mode(skill_name)
-  if mode == "navigate" then
-    M.find_file(extra or "")
-    return
-  end
 
   local root = opts.root or acp.root()
   local buf = opts.buf or vim.api.nvim_get_current_buf()
@@ -492,13 +541,22 @@ function M.run_skill(skill_name, extra, opts)
     end)
   end
   local line_0 = opts.line_0 or (vim.api.nvim_win_get_cursor(0)[1] - 1)
+  local is_repo_skill = (skill_name == "create-agents" or skill_name == "clickup")
   local base_ctx = skill_name == "write-tests"
     and ctx_mod.build_test_context(root, buf, line_0, opts.ref)
-    or (opts.ref or ctx_mod.rel_path(root, buf))
-  local payload = base_ctx .. ((extra and extra ~= "") and ("\n" .. extra) or "")
-  local built, err = prompts.build_skill(skill_name, payload, vim.bo[buf].filetype)
+    or (skill_name == "create-agents" and "" or (opts.ref or ctx_mod.rel_path(root, buf)))
+  local payload = base_ctx ~= ""
+    and (base_ctx .. ((extra and extra ~= "") and ("\n" .. extra) or ""))
+    or (extra or "")
+  local skill_ft = (mode == "edit" and not is_repo_skill) and vim.bo[buf].filetype or nil
+  local built, err = prompts.build_skill(skill_name, payload, skill_ft)
   if not built then
     vim.notify("[ai] " .. err, vim.log.levels.ERROR)
+    return
+  end
+
+  if mode == "navigate" then
+    run_navigate_skill(skill_name, built, buf, line_0, root)
     return
   end
 
@@ -521,6 +579,7 @@ function M.open_palette(visual)
   local file = (vim.bo[buf].buftype == "" and vim.api.nvim_buf_get_name(buf) ~= "") and ctx_mod.rel_path(root, buf) or nil
   palette.open({
     ref = ref,
+    root = root,
     on_submit = function(text, skill_name)
       if skill_name then
         M.run_skill(skill_name, text, { buf = buf, line_0 = line_0, ref = ref, root = root })
@@ -542,6 +601,7 @@ end
 function M.open_find_palette()
   palette.open({
     ref = vim.fs.basename(acp.root()),
+    root = acp.root(),
     title_tag = "find-file",
     allow_skills = false,
     on_submit = function(text)
@@ -566,7 +626,11 @@ function M.send_diagnostics(visual)
   local rel = ctx_mod.rel_path(root, buf)
   local ft = vim.bo[buf].filetype
   local line_count = vim.api.nvim_buf_line_count(buf)
-  local lines = { "Corrija os diagnostics em " .. rel .. ":" }
+  local lines = {
+    "Fix ONLY the listed LSP diagnostics in "
+      .. rel
+      .. " with the smallest direct change (do NOT refactor surrounding code, invent unverified symbols, call read_file on ranges already shown below, or run shell commands when lsp: active):",
+  }
   local diag_ranges = {}
   local count = 0
   for _, d in ipairs(diags) do
@@ -589,6 +653,10 @@ function M.send_diagnostics(visual)
     return
   end
   vim.list_extend(lines, ctx_mod.env_hints(root, ft, buf))
+  local lang_rules = prompts.load_lang(ft)
+  if lang_rules then
+    table.insert(lines, "Language rules (" .. ft .. "):\n" .. lang_rules)
+  end
   local snippet = ctx_mod.extract_buf_snippets(buf, diag_ranges, ft)
   if snippet then
     table.insert(lines, "code (exact file content; skip read_file on this file unless outside range):\n" .. snippet)
@@ -601,6 +669,7 @@ function M.send_diagnostics(visual)
     mode = "edit",
     root = root,
     file = rel,
+    effort = "low",
   })
 end
 

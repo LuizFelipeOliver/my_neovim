@@ -1,3 +1,0 @@
-- Add LuaLS annotations (`---`, `---@param`, `---@return`, `---@type`) only on functions/types, not on flat inline scripts.
-- Match the target file's existing indentation (default 2 spaces for new files) and use modern Neovim APIs (`vim.api.*`, `vim.fn.*`, `vim.fs.*`, `vim.uv.*`).
-- Keep code flat and concise; avoid unnecessary helper functions or wrapper tables.

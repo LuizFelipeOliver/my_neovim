@@ -9,6 +9,7 @@ local context = require("config.module-ai.context")
 local runner = require("config.module-ai.runner")
 local diff = require("config.module-ai.diff")
 local chat = require("config.module-ai.chat")
+local history = require("config.module-ai.history")
 
 local M = {
   acp = acp,
@@ -200,12 +201,17 @@ vim.api.nvim_create_user_command("AiChatNew", function()
   chat.reset()
 end, { desc = "AI: reiniciar sessão livre de pesquisa" })
 
+vim.api.nvim_create_user_command("AiHistory", function()
+  history.open()
+end, { desc = "AI: reabrir resultados recentes (quickfix/respostas)" })
+
 vim.keymap.set("n", "<leader>at", function() tags.insert_tag("@ai") end, { desc = "AI: inserir comentário @ai" })
 vim.keymap.set("n", "<leader>ae", function() runner.run_edit_prompt("generate-pseudocode", false) end, { desc = "AI: executar tags @ai / pseudocode" })
 vim.keymap.set("x", "<leader>ae", function() runner.run_edit_prompt("generate-pseudocode", true) end, { desc = "AI: executar seleção" })
 vim.keymap.set("n", "<leader>aE", runner.run_project_batch, { desc = "AI: executar tags @ai do projeto (batch)" })
 vim.keymap.set("n", "<leader>av", diff.review_next, { desc = "AI: revisar diff editável pendente" })
 vim.keymap.set("n", "<leader>ac", function() chat.open() end, { desc = "AI: sessão livre (pesquisa/chat)" })
+vim.keymap.set("n", "<leader>ah", history.open, { desc = "AI: histórico de resultados" })
 vim.keymap.set("n", "<leader>ap", function() runner.open_palette(false) end, { desc = "AI: command palette" })
 vim.keymap.set("x", "<leader>ap", function() runner.open_palette(true) end, { desc = "AI: command palette (seleção)" })
 vim.keymap.set("n", "<leader>ad", function() runner.send_diagnostics(false) end, { desc = "AI: corrigir diagnostics (ERROR/WARN)" })

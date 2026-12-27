@@ -1,5 +1,6 @@
 local acp = require("config.module-ai.acp")
 local tags_mod = require("config.module-ai.tags")
+local prompts = require("config.module-ai.prompts")
 
 local M = {}
 
@@ -696,6 +697,10 @@ function M.build_palette_answer_prompt(root, buf, ref, line_0, question)
   local parts = { ref }
   if question ~= "" then
     table.insert(parts, question)
+    local extra = M.inline_refs(question, root, M.rel_path(root, buf))
+    if extra then
+      table.insert(parts, extra)
+    end
   end
   if vim.api.nvim_buf_is_valid(buf) and vim.bo[buf].buftype == "" then
     local line_count = vim.api.nvim_buf_line_count(buf)
@@ -756,8 +761,11 @@ end
 local MAX_EXPLICIT_REFS = 4
 local MAX_REF_CHARS = 2400
 local MAX_GOTO_DEFS = 5
-local MAX_GOTO_CHARS = 2400
+local MAX_GOTO_CHARS = 3000
 local LSP_GOTO_TIMEOUT_MS = 320
+local MAX_DEF_FN_LINES = 8
+local MAX_DEF_TYPE_LINES = 40
+local MAX_DEF_DOC_LINES = 8
 
 local function read_file_lines_cached(abs_path)
   local existing = vim.fn.bufnr(abs_path, false)
@@ -775,6 +783,63 @@ local function format_snippet_block(rel, sr, er, lines, ft)
   local fence = code_fence(raw)
   local lang = (type(ft) == "string" and ft ~= "") and ft or ""
   return string.format("%s:L%d-%d\n%s%s\n%s\n%s", rel, sr, er, fence, lang, raw, fence)
+end
+
+local function is_def_fn_node(t)
+  return (t:find("function") ~= nil or t:find("method") ~= nil or t == "func_literal") and t:find("call") == nil
+end
+
+local function is_def_type_node(t)
+  return t:find("^class_") ~= nil
+    or t:find("^enum_") ~= nil
+    or t:find("struct") ~= nil
+    or t:find("interface") ~= nil
+    or t:find("trait") ~= nil
+    or t:find("type_alias") ~= nil
+    or t == "type_declaration"
+    or t == "type_spec"
+    or t == "type_item"
+    or t == "impl_item"
+end
+
+--- Intervalo (1-based) de uma definição: doc comments + assinatura (funções) ou bloco inteiro (tipos), via Treesitter.
+---@param lines string[]
+---@param ft? string
+---@param lnum integer
+---@param col? integer 0-based
+---@return integer, integer
+local function definition_range(lines, ft, lnum, col)
+  local fb_sr, fb_er = math.max(1, lnum - 1), math.min(#lines, lnum + 12)
+  local lang = (type(ft) == "string" and ft ~= "") and vim.treesitter.language.get_lang(ft) or nil
+  if not lang then
+    return fb_sr, fb_er
+  end
+  local ok, node = pcall(function()
+    local tree = vim.treesitter.get_string_parser(table.concat(lines, "\n"), lang):parse()[1]
+    local c = col or ((lines[lnum] or ""):find("%S") or 1) - 1
+    return tree:root():named_descendant_for_range(lnum - 1, c, lnum - 1, c)
+  end)
+  if not ok or not node then
+    return fb_sr, fb_er
+  end
+  local cur = node
+  while cur and not (is_def_fn_node(cur:type()) or is_def_type_node(cur:type())) do
+    cur = cur:parent()
+  end
+  if not cur then
+    return fb_sr, fb_er
+  end
+  local sr0, _, er0 = climb_scope_wrappers(cur):range()
+  local sr, er = sr0 + 1, er0 + 1
+  if sr < lnum - 3 then
+    return fb_sr, fb_er
+  end
+  er = math.min(er, sr + (is_def_fn_node(cur:type()) and MAX_DEF_FN_LINES or MAX_DEF_TYPE_LINES) - 1, #lines)
+  local doc = sr
+  while doc > 1 and sr - doc < MAX_DEF_DOC_LINES and (lines[doc - 1] or ""):match("^%s*[%-/#%*]") do
+    doc = doc - 1
+  end
+  return doc, er
 end
 
 local function resolve_file_ref(token, root)
@@ -830,7 +895,7 @@ function M.resolve_explicit_refs(tags, root, current_rel)
       if #blocks >= MAX_EXPLICIT_REFS or chars >= MAX_REF_CHARS then
         break
       end
-      if not seen["f:" .. file_tok] then
+      if not seen["f:" .. file_tok] and not prompts.is_rule(file_tok) then
         seen["f:" .. file_tok] = true
         local abs, rel = resolve_file_ref(file_tok, root)
         if abs and rel and rel ~= current_rel then
@@ -859,9 +924,8 @@ function M.resolve_explicit_refs(tags, root, current_rel)
         if abs and rel and lnum then
           local lines = read_file_lines_cached(abs)
           if lines and #lines > 0 then
-            local sr = math.max(1, lnum - 1)
-            local er = math.min(#lines, lnum + 14)
             local ft = vim.filetype.match({ filename = abs }) or ""
+            local sr, er = definition_range(lines, ft, lnum)
             local blk = format_snippet_block(rel, sr, er, lines, ft)
             if chars + #blk <= MAX_REF_CHARS then
               chars = chars + #blk
@@ -877,6 +941,27 @@ function M.resolve_explicit_refs(tags, root, current_rel)
     return nil
   end
   return "referenced context (#file / @symbol):\n" .. table.concat(blocks, "\n")
+end
+
+--- Resolve `#arquivo`, `@Simbolo` e regras `#rule` citados em texto livre (palette/chat).
+---@param text? string
+---@param root string
+---@param current_rel? string
+---@return string?
+function M.inline_refs(text, root, current_rel)
+  if type(text) ~= "string" or text == "" then
+    return nil
+  end
+  local parts = {}
+  local refs = M.resolve_explicit_refs({ { text = text } }, root, current_rel)
+  if refs then
+    table.insert(parts, refs)
+  end
+  local rules = prompts.rules_block(text)
+  if rules then
+    table.insert(parts, rules)
+  end
+  return #parts > 0 and table.concat(parts, "\n\n") or nil
 end
 
 --- Retorna os ranges ativos do buffer para edição (usado pela resolução de dependências LSP).
@@ -1035,9 +1120,8 @@ function M.resolve_lsp_goto_async(buf, ranges, root, cb, tags)
       end
       local lines = read_file_lines_cached(loc.abs)
       if lines and #lines > 0 then
-        local sr = math.max(1, loc.lnum - 1)
-        local er = math.min(#lines, loc.lnum + 12)
         local ft = vim.filetype.match({ filename = loc.abs }) or vim.bo[buf].filetype
+        local sr, er = definition_range(lines, ft, loc.lnum, loc.col)
         local blk = format_snippet_block(loc.rel, sr, er, lines, ft)
         if chars + #blk <= MAX_GOTO_CHARS then
           chars = chars + #blk
@@ -1081,7 +1165,7 @@ function M.resolve_lsp_goto_async(buf, ranges, root, cb, tags)
                 if not seen_loc[key] then
                   seen_loc[key] = true
                   local rel = vim.fs.relpath(root_norm, abs) or abs
-                  table.insert(locs, { abs = abs, rel = rel, lnum = lnum_1 })
+                  table.insert(locs, { abs = abs, rel = rel, lnum = lnum_1, col = range.start.character })
                 end
               end
             end

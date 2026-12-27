@@ -1,6 +1,7 @@
 local acp = require("config.module-ai.acp")
 local palette = require("config.module-ai.palette")
 local providers = require("config.module-ai.providers")
+local context = require("config.module-ai.context")
 
 local M = {}
 
@@ -19,6 +20,7 @@ local function get_state(root)
   if not sessions[root] then
     sessions[root] = {
       turns = {},
+      sid = nil,
       buf = nil,
       win = nil,
     }
@@ -32,8 +34,11 @@ local function render(root)
     return
   end
   local prov = providers.current()
+  local info = acp.session_info(root, CHAT_KEY)
+  local max_t = (info and info.max_turns) or 6
+  local counter = #st.turns > 0 and string.format(" [%d/%d]", #st.turns, max_t) or ""
   local lines = {
-    string.format("# ◈ %s · Sessão Livre (%s)", prov and prov.label or "AI", vim.fs.basename(root)),
+    string.format("# ◈ %s · Sessão Livre (%s)%s", prov and prov.label or "AI", vim.fs.basename(root), counter),
     "_Atalhos: `a` ou `<CR>` perguntar · `R` nova sessão · `q` fechar_",
     "",
   }
@@ -120,6 +125,18 @@ function M.ask(root, initial_text)
       return
     end
     local st = get_state(root)
+    local info = acp.session_info(root, CHAT_KEY)
+    local max_t = (info and info.max_turns) or 6
+    local hit_limit = (#st.turns >= max_t) or (info ~= nil and info.turns >= max_t)
+    local lost_sid = st.sid ~= nil and (not info or info.sid ~= st.sid)
+    local reset_now = #st.turns > 0 and (hit_limit or lost_sid)
+    if reset_now then
+      st.turns = {}
+      st.sid = nil
+      if hit_limit then
+        vim.notify(string.format("[ai] Sessão livre reiniciada (%d/%d turnos)", max_t, max_t), vim.log.levels.INFO)
+      end
+    end
     local turn = {
       prompt = clean,
       reply = "",
@@ -131,7 +148,9 @@ function M.ask(root, initial_text)
     table.insert(st.turns, turn)
     ensure_window(root)
 
-    acp.send(clean, {
+    local extra = context.inline_refs(clean, root)
+    local payload = extra and (clean .. "\n\n" .. extra) or clean
+    acp.send(payload, {
       on_tool = function(info)
         local idx = info.id and turn.tool_index[info.id]
         if idx then
@@ -158,9 +177,11 @@ function M.ask(root, initial_text)
       on_done = function(err)
         turn.done = true
         turn.err = err
+        local cur_info = acp.session_info(root, CHAT_KEY)
+        st.sid = cur_info and cur_info.sid or st.sid
         render(root)
       end,
-    }, { root = root, file = CHAT_KEY, prompt_key = "free-chat" })
+    }, { root = root, file = CHAT_KEY, prompt_key = "free-chat", fresh = reset_now })
   end
 
   if initial_text and vim.trim(initial_text) ~= "" then
@@ -170,6 +191,7 @@ function M.ask(root, initial_text)
 
   palette.open({
     ref = vim.fs.basename(root),
+    root = root,
     title_tag = "pesquisa livre",
     allow_skills = false,
     on_submit = submit,
@@ -193,6 +215,7 @@ function M.reset(root)
   root = acp.root(root)
   local st = get_state(root)
   st.turns = {}
+  st.sid = nil
   render(root)
   acp.new_session(root, nil, CHAT_KEY)
 end
