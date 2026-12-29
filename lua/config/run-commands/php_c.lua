@@ -1,5 +1,0 @@
-return {
-	teste = "",
-	init = "",
-	debug = "",
-}

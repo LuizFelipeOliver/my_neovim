@@ -8,6 +8,7 @@ return {
 		"--completion-style=detailed",
 		"--function-arg-placeholders",
 		"--fallback-style=llvm",
+		"--query-driver=" .. vim.env.HOME .. "/.platformio/packages/toolchain-*/bin/*",
 	},
 	filetypes = { "c", "cpp", "objc", "objcpp", "cuda" },
 	root_markers = {
