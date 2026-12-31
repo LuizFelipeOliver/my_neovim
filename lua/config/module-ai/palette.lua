@@ -36,20 +36,31 @@ function M.complete(findstart, base)
   return out
 end
 
-local function open_picker(on_pick)
-  local items = prompts.list_skills()
+local function open_picker(actions, on_pick_skill, on_pick_action)
+  local items = {}
+  for _, act in ipairs(actions or {}) do
+    table.insert(items, { kind = "action", name = act.name, label = "[action] " .. act.label, run = act.run })
+  end
+  for _, sk in ipairs(prompts.list_skills()) do
+    table.insert(items, { kind = "skill", name = sk.name, label = "[skill] " .. sk.name })
+  end
   if #items == 0 then
-    vim.notify("[ai] Nenhuma skill encontrada em prompts/skill/", vim.log.levels.WARN)
+    vim.notify("[ai] Nenhuma ação ou skill encontrada", vim.log.levels.WARN)
     return
   end
   vim.ui.select(items, {
-    prompt = "Selecionar skill (.md):",
+    prompt = "Selecionar ação / skill:",
     format_item = function(item)
-      return item.name
+      return item.label
     end,
   }, function(choice)
-    if choice then
-      on_pick(choice.name)
+    if not choice then
+      return
+    end
+    if choice.kind == "action" then
+      on_pick_action(choice)
+    else
+      on_pick_skill(choice.name)
     end
   end)
 end
@@ -59,8 +70,8 @@ local function bottom_viewport_row(height)
   return math.max(0, vim.o.lines - vim.o.cmdheight - status - height - 2)
 end
 
---- Abre a Command Palette flutuante na parte inferior do viewport para comando ou skill `.md`.
----@param opts? { ref?: string, root?: string, title_tag?: string, allow_skills?: boolean, on_submit?: fun(text: string, skill_name?: string) }
+--- Abre a Command Palette flutuante na parte inferior do viewport para comando, ação ou skill `.md`.
+---@param opts? { ref?: string, root?: string, title_tag?: string, allow_skills?: boolean, actions?: { name: string, label: string, run: fun() }[], on_submit?: fun(text: string, skill_name?: string) }
 ---@return integer win, integer buf, fun() close
 function M.open(opts)
   opts = opts or {}
@@ -83,7 +94,7 @@ function M.open(opts)
   end
 
   local footer = allow_skills
-    and " ⏎ enviar · # rule/arquivo · C-j nova linha · Tab skill · ↑↓ histórico · Esc sair "
+    and " ⏎ enviar · # rule/arquivo · C-j nova linha · Tab ação/skill · ↑↓ histórico · Esc sair "
     or " ⏎ enviar · # rule/arquivo · C-j nova linha · ↑↓ histórico · Esc sair "
 
   local width = math.max(58, math.floor(vim.o.columns * 0.55))
@@ -168,12 +179,17 @@ function M.open(opts)
   if allow_skills then
     vim.keymap.set({ "i", "n" }, "<Tab>", function()
       vim.cmd.stopinsert()
-      open_picker(function(name)
+      open_picker(opts.actions, function(name)
         selected_skill = name
         if vim.api.nvim_win_is_valid(win) then
           vim.api.nvim_win_set_config(win, { title = title_str() })
           vim.api.nvim_set_current_win(win)
           vim.cmd.startinsert()
+        end
+      end, function(act)
+        close()
+        if act.run then
+          act.run()
         end
       end)
     end, { buffer = buf, nowait = true })

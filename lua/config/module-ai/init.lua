@@ -214,18 +214,10 @@ vim.keymap.set("n", "<leader>ac", function() chat.open() end, { desc = "AI: sess
 vim.keymap.set("n", "<leader>ah", history.open, { desc = "AI: histórico de resultados" })
 vim.keymap.set("n", "<leader>ap", function() runner.open_palette(false) end, { desc = "AI: command palette" })
 vim.keymap.set("x", "<leader>ap", function() runner.open_palette(true) end, { desc = "AI: command palette (seleção)" })
-vim.keymap.set("n", "<leader>ad", function() runner.send_diagnostics(false) end, { desc = "AI: corrigir diagnostics (ERROR/WARN)" })
-vim.keymap.set("x", "<leader>ad", function() runner.send_diagnostics(true) end, { desc = "AI: corrigir diagnostics seleção" })
-vim.keymap.set("n", "<leader>ao", hud.expand, { desc = "AI: abrir/fechar painel" })
 vim.keymap.set("n", "<leader>ax", function()
   tags.clear_target_marks(0)
   hud.clear(function() acp.cancel() end)
 end, { desc = "AI: fechar/cancelar HUD" })
-vim.keymap.set("n", "<leader>ar", function()
-  local root = acp.root()
-  local rel = vim.bo[0].buftype == "" and vim.api.nvim_buf_get_name(0) ~= "" and context.rel_path(root, 0) or nil
-  acp.new_session(root, nil, rel)
-end, { desc = "AI: nova sessão ACP" })
 vim.keymap.set("n", "<leader>fa", runner.open_find_palette, { desc = "Find file (AI)" })
 
 vim.api.nvim_create_autocmd("VimLeavePre", {

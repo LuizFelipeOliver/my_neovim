@@ -136,7 +136,7 @@ end
 function M.build_lines(spec)
 	local items = spec.items or {}
 	local label = one_line(spec.label)
-	local done_hint = spec.done_hint or "SPC a x fechar · SPC a o detalhes"
+	local done_hint = spec.done_hint or "SPC a x fechar"
 
 	if spec.done and spec.err then
 		local msg = tostring(spec.err.message or spec.err):gsub("%s+", " ")
@@ -199,7 +199,7 @@ function M.build_lines(spec)
 
 	vlines[#vlines + 1] = pad_eol({
 		{ BAR .. "  ", "InlineCardAccent" },
-		{ spec.active_hint or "SPC a x cancelar · SPC a o expandir", "InlineCardMeta" },
+		{ spec.active_hint or "SPC a x cancelar", "InlineCardMeta" },
 	}, "InlineCardBg")
 
 	return vlines

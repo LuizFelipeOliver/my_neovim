@@ -42,7 +42,6 @@ return {
           end,
         },
       })
-      require("mini.tabline").setup()
       require("mini.pairs").setup()
       require("mini.surround").setup({
         mappings = {
@@ -92,8 +91,6 @@ return {
 
       vim.keymap.set("n", "<space>bc", "<cmd>bdelete<cr>", { desc = "Buffer close" })
       vim.keymap.set("n", "<space>bo", "<cmd>%bd|e#|bd#<cr>", { desc = "Close others" })
-      vim.keymap.set("n", "<S-h>", "<cmd>bprevious<cr>", { desc = "Buffer previous" })
-      vim.keymap.set("n", "<S-l>", "<cmd>bnext<cr>", { desc = "Buffer next" })
     end,
   },
 }

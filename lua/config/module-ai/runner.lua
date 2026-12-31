@@ -580,6 +580,22 @@ function M.open_palette(visual)
   palette.open({
     ref = ref,
     root = root,
+    actions = {
+      {
+        name = "diagnostics",
+        label = "Corrigir diagnostics (ERROR/WARN)",
+        run = function()
+          M.send_diagnostics(visual)
+        end,
+      },
+      {
+        name = "new-session",
+        label = "Nova sessão ACP / Restart",
+        run = function()
+          acp.new_session(root, nil, file)
+        end,
+      },
+    },
     on_submit = function(text, skill_name)
       if skill_name then
         M.run_skill(skill_name, text, { buf = buf, line_0 = line_0, ref = ref, root = root })
